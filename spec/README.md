@@ -21,5 +21,5 @@ against: if the code and the spec disagree, one of them is wrong.
 
 ## Documents
 
-- [`giftcard.md`](giftcard.md): the gift-card example protocol shipped with the
-  generated project. Replace it with your own protocol's spec.
+- [`settlement-vault.md`](settlement-vault.md): the merchant settlement vault
+  — this project's protocol.

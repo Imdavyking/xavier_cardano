@@ -1,15 +1,21 @@
 import { existsSync } from "node:fs";
 
 import { config as loadDotenv } from "dotenv";
-import { MeshWallet, YaciProvider } from "@meshsdk/core";
+import {
+  MeshWallet,
+  pubKeyAddress,
+  resolvePaymentKeyHash,
+  serializeAddressObj,
+  YaciProvider,
+} from "@meshsdk/core";
 import { describe, expect, it } from "vitest";
 
-import { GiftCardContract, hasBundledBlueprint } from "./contract.js";
+import { hasBundledBlueprint, SettlementContract } from "./contract.js";
 import { resolveNetwork } from "./node.js";
 
-// End-to-end integration test: a full mint→lock→redeem round-trip against a
-// real local devnet (Yaci DevKit). It is gated so it runs ONLY when a devnet is
-// available and the on-chain blueprint has been built:
+// End-to-end integration test: lock→settle and lock→refund round-trips
+// against a real local devnet (Yaci DevKit). It is gated so it runs ONLY when
+// a devnet is available and the on-chain blueprint has been built:
 //
 //   • INDEXER_URL — written to ../.env by `just -f test/Justfile dev`, or
 //     exported by the testing component's ephemeral `just test`.
@@ -36,7 +42,7 @@ const canRun = indexerUrl !== "" && hasBundledBlueprint();
 const requireDevnet = (process.env.CARDANO_INIT_REQUIRE_DEVNET ?? "").trim() !== "";
 
 if (requireDevnet && indexerUrl !== "" && !hasBundledBlueprint()) {
-  describe("GiftCard round-trip on a Yaci devnet", () => {
+  describe("Settlement vault round-trip on a Yaci devnet", () => {
     it("must run under CARDANO_INIT_REQUIRE_DEVNET (devnet is live)", () => {
       throw new Error(
         "Devnet is live but no bundled blueprint — build the on-chain component first.",
@@ -85,60 +91,162 @@ async function confirmed(
   throw new Error(`tx ${txHash} was not confirmed on the devnet in time`);
 }
 
-(canRun ? describe : describe.skip)("GiftCard round-trip on a Yaci devnet", () => {
-  it("mints + locks a gift card, then redeems it", async () => {
+/** A fresh, faucet-funded wallet on the given provider. */
+async function freshFundedWallet(provider: YaciProvider): Promise<MeshWallet> {
+  // brew() returns the mnemonic words; tolerate string or string[].
+  const brewed = MeshWallet.brew();
+  const words = Array.isArray(brewed) ? brewed : String(brewed).split(" ");
+  const wallet = new MeshWallet({
+    networkId: 0,
+    fetcher: provider,
+    submitter: provider,
+    key: { type: "mnemonic", words },
+  });
+  await wallet.init();
+  const address = await wallet.getChangeAddress();
+
+  // Fund from the faucet: a small UTxO usable as collateral + a large one to
+  // spend. NOTE: Yaci's topup amount is in ADA, not lovelace. Wait until both
+  // UTxOs are indexed before building a transaction.
+  await provider.addressTopup(address, "10"); // 10 ADA (collateral)
+  await provider.addressTopup(address, "10000"); // 10,000 ADA (funds)
+  await poll(
+    () => provider.fetchAddressUTxOs(address),
+    (utxos) => utxos.length >= 2,
+  );
+  return wallet;
+}
+
+(canRun ? describe : describe.skip)("Settlement vault round-trip on a Yaci devnet", () => {
+  it("locks funds, then the operator settles them to the merchant", async () => {
     const provider = new YaciProvider(indexerUrl, adminUrl);
 
-    // A fresh throwaway wallet — no seed phrase needed, the devnet faucet funds
-    // it. (brew() returns the mnemonic words; tolerate string or string[].)
-    const brewed = MeshWallet.brew();
-    const words = Array.isArray(brewed) ? brewed : String(brewed).split(" ");
-    const wallet = new MeshWallet({
-      networkId: 0,
-      fetcher: provider,
-      submitter: provider,
-      key: { type: "mnemonic", words },
-    });
-    await wallet.init();
-    const address = await wallet.getChangeAddress();
+    const buyer = await freshFundedWallet(provider);
+    // The operator pays the settle tx's own fee — mirroring Xavier's backend
+    // sponsoring settlement gas — so it needs its own funded wallet too.
+    const operator = await freshFundedWallet(provider);
+    const merchant = await freshFundedWallet(provider);
 
-    // Fund from the faucet: a small UTxO usable as collateral + a large one to
-    // spend. NOTE: Yaci's topup amount is in ADA, not lovelace. Wait until both
-    // UTxOs are indexed before building a transaction.
-    await provider.addressTopup(address, "10"); // 10 ADA (collateral)
-    await provider.addressTopup(address, "10000"); // 10,000 ADA (funds)
-    await poll(
-      () => provider.fetchAddressUTxOs(address),
-      (utxos) => utxos.length >= 2,
-    );
+    const operatorVkh = resolvePaymentKeyHash(await operator.getChangeAddress());
+    const merchantVkh = resolvePaymentKeyHash(await merchant.getChangeAddress());
 
     const network = await resolveNetwork(
       {
         network: "preview",
         networkId: 0,
         provider: { kind: "yaci", url: indexerUrl, adminUrl },
-        mnemonic: words,
+        mnemonic: [],
+        operatorVkh,
       },
       provider,
     );
-    const contract = new GiftCardContract({ provider, network, wallet });
 
-    // Create: mint a unique token and lock 5 ADA at the redeem script address.
-    const create = await contract.createGiftCard("IntegrationGift", {
-      lovelace: 5_000_000n,
+    const buyerContract = new SettlementContract({
+      provider,
+      network,
+      wallet: buyer,
+      operatorVkh,
+      networkId: 0,
     });
-    await create.sign();
-    await create.submit();
-    await confirmed(provider, create.txHash);
+    const operatorContract = new SettlementContract({
+      provider,
+      network,
+      wallet: operator,
+      operatorVkh,
+      networkId: 0,
+    });
 
-    const giftUtxo = await contract.getGiftCardUtxo(create.txHash);
-    expect(giftUtxo, "the create tx should produce a gift-card UTxO").toBeDefined();
+    // Lock 5 ADA for the merchant. Kept inside ~5 minutes: this devnet's tiny
+    // epochs (10 minutes, 300-slot safe zone) make the ledger reject a
+    // validity upper bound further out as "PastHorizon" — a devnet-config
+    // artifact, not a validator issue (preprod/mainnet's safe zone is hours).
+    const deadline = new Date(Date.now() + 3 * 60_000); // +3 minutes
+    const lock = await buyerContract.lock(merchantVkh, deadline, 5_000_000n);
+    await lock.sign();
+    await lock.submit();
+    await confirmed(provider, lock.txHash);
 
-    // Redeem: burn the token and release the locked assets back to the wallet.
-    const redeem = await contract.redeemGiftCard(giftUtxo!);
-    await redeem.sign();
-    await redeem.submit();
-    await confirmed(provider, redeem.txHash);
-    expect(redeem.txHash).toMatch(/^[0-9a-f]{64}$/);
+    const vaultUtxo = await buyerContract.getVaultUtxo(lock.txHash);
+    expect(vaultUtxo, "the lock tx should produce a vault UTxO").toBeDefined();
+
+    // Settle: the operator releases the locked funds to the merchant.
+    const settle = await operatorContract.settle(vaultUtxo!);
+    await settle.sign();
+    await settle.submit();
+    await confirmed(provider, settle.txHash);
+    expect(settle.txHash).toMatch(/^[0-9a-f]{64}$/);
+
+    // The validator pays a plain verification-key address (no stake part —
+    // see address.from_verification_key in settlement_vault.ak), which
+    // differs from the merchant wallet's own base address. Check the actual
+    // payout destination directly, on the settle tx's own outputs.
+    const merchantPlainAddress = serializeAddressObj(pubKeyAddress(merchantVkh), 0);
+    const settleOutputs = await provider.fetchUTxOs(settle.txHash);
+    const merchantPayout = settleOutputs.find(
+      (u) => u.output.address === merchantPlainAddress,
+    );
+    expect(merchantPayout, "the settle tx should pay the merchant's plain address").toBeDefined();
+    expect(
+      merchantPayout!.output.amount.find((a) => a.unit === "lovelace")?.quantity,
+    ).toBe("5000000");
+  }, 180_000);
+
+  it("locks funds with a past deadline, then the buyer refunds them", async () => {
+    const provider = new YaciProvider(indexerUrl, adminUrl);
+
+    const buyer = await freshFundedWallet(provider);
+    const operator = await freshFundedWallet(provider);
+
+    const operatorVkh = resolvePaymentKeyHash(await operator.getChangeAddress());
+    const merchantVkh = operatorVkh; // irrelevant to this path; any valid hash works
+
+    const network = await resolveNetwork(
+      {
+        network: "preview",
+        networkId: 0,
+        provider: { kind: "yaci", url: indexerUrl, adminUrl },
+        mnemonic: [],
+        operatorVkh,
+      },
+      provider,
+    );
+
+    const buyerContract = new SettlementContract({
+      provider,
+      network,
+      wallet: buyer,
+      operatorVkh,
+      networkId: 0,
+    });
+
+    const buyerVkh = resolvePaymentKeyHash(await buyer.getChangeAddress());
+
+    // Lock with a deadline already in the past, so refund is immediately valid.
+    const pastDeadline = new Date(Date.now() - 60_000);
+    const lock = await buyerContract.lock(merchantVkh, pastDeadline, 5_000_000n);
+    await lock.sign();
+    await lock.submit();
+    await confirmed(provider, lock.txHash);
+
+    const vaultUtxo = await buyerContract.getVaultUtxo(lock.txHash);
+    expect(vaultUtxo, "the lock tx should produce a vault UTxO").toBeDefined();
+
+    const refund = await buyerContract.refund(vaultUtxo!);
+    await refund.sign();
+    await refund.submit();
+    await confirmed(provider, refund.txHash);
+    expect(refund.txHash).toMatch(/^[0-9a-f]{64}$/);
+
+    // As in the settle test: the validator pays the buyer's plain
+    // verification-key address, not their wallet's own base address.
+    const buyerPlainAddress = serializeAddressObj(pubKeyAddress(buyerVkh), 0);
+    const refundOutputs = await provider.fetchUTxOs(refund.txHash);
+    const buyerPayout = refundOutputs.find(
+      (u) => u.output.address === buyerPlainAddress,
+    );
+    expect(buyerPayout, "the refund tx should pay the buyer's plain address").toBeDefined();
+    expect(
+      buyerPayout!.output.amount.find((a) => a.unit === "lovelace")?.quantity,
+    ).toBe("5000000");
   }, 180_000);
 });

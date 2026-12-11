@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  getBundledValidators,
-  GiftCardContract,
+  getBundledValidator,
   hasBundledBlueprint,
+  SettlementContract,
+  vaultScriptHash,
 } from "./contract.js";
 
 // The blueprint is bundled before tests run (the npm "pretest" hook calls
@@ -12,39 +13,55 @@ import {
 // address derivation are pure.
 const bundled = hasBundledBlueprint();
 
-// A throwaway seed UTxO — script derivation is pure, so any well-formed
-// reference works for an offline test.
-const SEED_UTXO = {
-  txHash: "0000000000000000000000000000000000000000000000000000000000000000",
-  outputIndex: 0,
-};
+// A throwaway operator key hash — script derivation is pure, so any
+// well-formed 28-byte hash works for an offline test.
+const OPERATOR_VKH = "00".repeat(28);
 
-describe("GiftCard off-chain", () => {
-  it.runIf(bundled)("bundles both validators from the blueprint", () => {
-    const { giftCard, redeem } = getBundledValidators();
-    expect(giftCard.length).toBeGreaterThan(0);
-    expect(redeem.length).toBeGreaterThan(0);
+describe("Settlement vault off-chain", () => {
+  it.runIf(bundled)("bundles the spend validator from the blueprint", () => {
+    const vault = getBundledValidator();
+    expect(vault.length).toBeGreaterThan(0);
   });
 
   it.runIf(bundled)(
-    "derives a policy id and redeem address from the bundled blueprint",
+    "derives a script hash and vault address from the bundled blueprint",
     () => {
       // No validators passed — the contract uses the bundled blueprint.
-      const contract = new GiftCardContract({
+      const contract = new SettlementContract({
         // Pure derivation does not touch these; cast for the offline test.
         provider: undefined as never,
         wallet: undefined as never,
         network: "preview",
+        operatorVkh: OPERATOR_VKH,
+        networkId: 0,
       });
 
-      const scripts = contract.getScripts("hello world", SEED_UTXO);
-
-      // Policy id is a 28-byte blake2b-224 hash → 56 hex chars.
-      expect(scripts.policyId).toMatch(/^[0-9a-f]{56}$/);
+      // Script hash is a 28-byte blake2b-224 hash → 56 hex chars.
+      const hash = vaultScriptHash(getBundledValidator(), OPERATOR_VKH);
+      expect(hash).toMatch(/^[0-9a-f]{56}$/);
       // Preview/preprod script addresses are bech32 with the `addr_test` HRP.
-      expect(scripts.redeemAddress.startsWith("addr_test")).toBe(true);
-      // The asset unit is policy id + hex token name ("hello world").
-      expect(scripts.unit).toBe(scripts.policyId + "68656c6c6f20776f726c64");
+      expect(contract.vaultAddress.startsWith("addr_test")).toBe(true);
+    },
+  );
+
+  it.runIf(bundled)(
+    "different operators produce different vault addresses",
+    () => {
+      const a = new SettlementContract({
+        provider: undefined as never,
+        wallet: undefined as never,
+        network: "preview",
+        operatorVkh: "00".repeat(28),
+        networkId: 0,
+      });
+      const b = new SettlementContract({
+        provider: undefined as never,
+        wallet: undefined as never,
+        network: "preview",
+        operatorVkh: "11".repeat(28),
+        networkId: 0,
+      });
+      expect(a.vaultAddress).not.toBe(b.vaultAddress);
     },
   );
 });

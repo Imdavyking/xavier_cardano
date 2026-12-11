@@ -9,7 +9,7 @@ import {
   YaciProvider,
 } from "@meshsdk/core";
 
-import { GiftCardContract } from "./contract.js";
+import { SettlementContract } from "./contract.js";
 
 // Node-only helpers: reading configuration from the environment and wiring up a
 // provider + wallet. Importing this in a browser bundle would pull in `node:fs`
@@ -30,23 +30,30 @@ const demeterUrl = (network: Network, apiKey: string) =>
 //   • INDEXER_URL set → a local devnet is up (e.g. Yaci DevKit). Use a
 //     YaciProvider against its Blockfrost-compatible API; no API key is
 //     needed, and the devnet's faucet (YACI_ADMIN_URL) can fund wallets.
-//   • INDEXER_URL absent → Demeter's Blockfrost-compatible API, which needs
-//     DEMETER_API_KEY.
+//   • INDEXER_URL absent → a hosted Blockfrost-compatible API, which needs a
+//     key: either a native Blockfrost project id (BLOCKFROST_PROJECT_ID —
+//     Mesh resolves its base URL and network from the id's own prefix, e.g.
+//     "preprod...") or a Demeter key (DEMETER_API_KEY), for whoever is
+//     running this without their own Blockfrost account.
 export type ChainProvider = BlockfrostProvider | YaciProvider;
 
 export type ProviderConfig =
   | { kind: "yaci"; url: string; adminUrl?: string }
-  | { kind: "blockfrost"; url: string };
+  | { kind: "blockfrost-project-id"; projectId: string }
+  | { kind: "blockfrost-url"; url: string };
 
-export type GiftCardEnv = {
+export type SettlementEnv = {
   network: Network;
   networkId: 0 | 1;
   provider: ProviderConfig;
+  /** The wallet acting in this invocation — the buyer for lock/refund, the operator for settle. */
   mnemonic: string[];
+  /** Hex verification-key hash of the settlement operator. Fixes the vault's address. */
+  operatorVkh: string;
 };
 
 export type EnvResult =
-  | { ok: true; env: GiftCardEnv }
+  | { ok: true; env: SettlementEnv }
   | { ok: false; missing: string[] };
 
 /**
@@ -55,12 +62,19 @@ export type EnvResult =
  * and the gitignored `.env.local` for secrets) without overriding anything
  * already set in `process.env`.
  *
- * Connecting to a local devnet (INDEXER_URL set): requires MNEMONIC.
- * Connecting to Demeter (INDEXER_URL absent): requires DEMETER_API_KEY and
- * MNEMONIC. CARDANO_NETWORK is optional (preview | preprod | mainnet;
- * default preview).
+ * Connecting to a local devnet (INDEXER_URL set): requires `mnemonicEnvVar`.
+ * Connecting to a hosted provider (INDEXER_URL absent): requires
+ * BLOCKFROST_PROJECT_ID or DEMETER_API_KEY, and `mnemonicEnvVar`.
+ * CARDANO_NETWORK is optional (preview | preprod | mainnet; default preview).
+ * OPERATOR_VKH is always required — it fixes the vault's deployed address
+ * independent of which wallet is acting.
+ *
+ * @param mnemonicEnvVar Which env var holds this invocation's signing wallet:
+ *   "MNEMONIC" for the buyer (lock/refund), "OPERATOR_MNEMONIC" for the
+ *   operator (settle).
  */
 export function loadEnv(
+  mnemonicEnvVar: "MNEMONIC" | "OPERATOR_MNEMONIC" = "MNEMONIC",
   envFiles = ["../.env", ".env.local", ".env"],
 ): EnvResult {
   for (const path of envFiles) {
@@ -68,29 +82,41 @@ export function loadEnv(
   }
 
   const network = (process.env.CARDANO_NETWORK ?? "preview") as Network;
-  const mnemonicRaw = process.env.MNEMONIC ?? "";
+  const mnemonicRaw = process.env[mnemonicEnvVar] ?? "";
+  const operatorVkh = (process.env.OPERATOR_VKH ?? "").trim();
   const indexerUrl = (process.env.INDEXER_URL ?? "").trim();
 
   const missing: string[] = [];
   if (!(network in NETWORK_IDS))
     missing.push("CARDANO_NETWORK (one of preview|preprod|mainnet)");
 
-  // The connection seam: a local devnet (INDEXER_URL) wins over Demeter.
+  // The connection seam: a local devnet (INDEXER_URL) wins; otherwise a
+  // native Blockfrost project id wins over a Demeter key.
   let provider: ProviderConfig;
   if (indexerUrl) {
     const adminUrl = (process.env.YACI_ADMIN_URL ?? "").trim();
     provider = { kind: "yaci", url: indexerUrl, adminUrl: adminUrl || undefined };
   } else {
-    const apiKey = (process.env.DEMETER_API_KEY ?? "").trim();
-    if (!apiKey) missing.push("DEMETER_API_KEY (or start a local devnet: INDEXER_URL)");
-    provider = {
-      kind: "blockfrost",
-      url: demeterUrl(network in NETWORK_IDS ? network : "preview", apiKey),
-    };
+    const projectId = (process.env.BLOCKFROST_PROJECT_ID ?? "").trim();
+    const demeterKey = (process.env.DEMETER_API_KEY ?? "").trim();
+    if (projectId) {
+      provider = { kind: "blockfrost-project-id", projectId };
+    } else if (demeterKey) {
+      provider = {
+        kind: "blockfrost-url",
+        url: demeterUrl(network in NETWORK_IDS ? network : "preview", demeterKey),
+      };
+    } else {
+      missing.push(
+        "BLOCKFROST_PROJECT_ID or DEMETER_API_KEY (or start a local devnet: INDEXER_URL)",
+      );
+      provider = { kind: "blockfrost-project-id", projectId: "" };
+    }
   }
 
   // A signing wallet is needed in both modes.
-  if (!mnemonicRaw.trim()) missing.push("MNEMONIC");
+  if (!mnemonicRaw.trim()) missing.push(mnemonicEnvVar);
+  if (!operatorVkh) missing.push("OPERATOR_VKH (hex verification-key hash, 56 hex chars)");
   if (missing.length > 0) return { ok: false, missing };
 
   return {
@@ -100,6 +126,7 @@ export function loadEnv(
       networkId: NETWORK_IDS[network],
       provider,
       mnemonic: mnemonicRaw.trim().split(/\s+/),
+      operatorVkh,
     },
   };
 }
@@ -112,7 +139,13 @@ export function createProvider(config: ProviderConfig): ChainProvider {
       ? new YaciProvider(config.url, config.adminUrl)
       : new YaciProvider(config.url);
   }
-  // A URL (not a project id) selects Mesh's custom-endpoint mode.
+  if (config.kind === "blockfrost-project-id") {
+    // A native Blockfrost project id: Mesh resolves the base URL and network
+    // from the id's own prefix (e.g. "preprod...").
+    return new BlockfrostProvider(config.projectId);
+  }
+  // A URL (not a project id) selects Mesh's custom-endpoint mode, used for
+  // Demeter's Blockfrost-compatible API.
   return new BlockfrostProvider(config.url);
 }
 
@@ -124,7 +157,7 @@ export function createProvider(config: ProviderConfig): ChainProvider {
  * the latest block's time and slot.
  */
 export async function resolveNetwork(
-  env: GiftCardEnv,
+  env: SettlementEnv,
   provider: ChainProvider,
 ): Promise<NetworkInput> {
   if (env.provider.kind !== "yaci") return env.network;
@@ -157,15 +190,15 @@ export async function resolveNetwork(
 
 /**
  * Wire up a provider (Yaci devnet or Demeter, per the environment), a
- * mnemonic-backed MeshWallet, and a GiftCardContract. The contract uses the
+ * mnemonic-backed MeshWallet, and a SettlementContract. The contract uses the
  * blueprint bundled at build time. The wallet is initialized and ready to use.
  * Backend convenience; a frontend passes its CIP-30 wallet API and constructs
- * GiftCardContract directly.
+ * SettlementContract directly.
  */
-export async function createGiftCardContractFromEnv(options: {
-  env: GiftCardEnv;
+export async function createSettlementContractFromEnv(options: {
+  env: SettlementEnv;
 }): Promise<{
-  contract: GiftCardContract;
+  contract: SettlementContract;
   wallet: MeshWallet;
   provider: ChainProvider;
 }> {
@@ -183,10 +216,12 @@ export async function createGiftCardContractFromEnv(options: {
   });
   await wallet.init();
 
-  const contract = new GiftCardContract({
+  const contract = new SettlementContract({
     provider,
     network: await resolveNetwork(env, provider),
     wallet,
+    operatorVkh: env.operatorVkh,
+    networkId: env.networkId,
   });
 
   return { contract, wallet, provider };
