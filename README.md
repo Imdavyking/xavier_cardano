@@ -7,6 +7,8 @@ hackathon**. Built fresh for the hackathon with
 [`spec/settlement-vault.md`](spec/settlement-vault.md) for the full protocol
 spec and [`AGENTS.md`](AGENTS.md) for the generated project's architecture.
 
+[`PITCH`](Xavier-on-Cardano.pdf)
+
 ## Team
 
 - Dave ([Imdavyking](https://github.com/Imdavyking))
