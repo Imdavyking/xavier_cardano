@@ -1,7 +1,6 @@
 # Xavier Settlement Vault (Cardano)
 
-A Cardano port of [Xavier](https://github.com/Imdavyking/xavier)'s merchant
-settlement concept — buyer pays, a trusted operator confirms off-chain and
+A Cardano merchant settlement concept — buyer pays, a trusted operator confirms off-chain and
 releases on-chain funds to the merchant — for **alwaystrue.io's Cardano
 hackathon**. Built fresh for the hackathon with
 [cardano-init](https://github.com/input-output-hk/cardano-init); see
