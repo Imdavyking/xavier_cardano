@@ -111,3 +111,6 @@ Enforced:
   the off-chain fiat-payment confirmation (the webhook check Xavier's backend
   performs) — exactly as Xavier's own backend-signed settlement already does
   off-chain, just moved on-chain for the authorization step itself.
+
+
+<!-- https://youtube.com/shorts/yrYFpkapl3c -->
