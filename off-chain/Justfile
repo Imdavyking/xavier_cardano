@@ -1,4 +1,4 @@
-# Off-chain component (MeshJS) — GiftCard
+# Off-chain component (MeshJS) — Settlement Vault
 # Part of xavier_cardano
 #
 # @meshsdk/core is pinned exactly in package.json. Since 1.9.2, MeshWallet
@@ -10,7 +10,7 @@
 
 # Install dependencies only when needed — node_modules is missing, or
 # package.json changed since the last install. Keeps repeat runs fast and quiet
-# (no npm output at all when deps are already up to date). 
+# (no npm output at all when deps are already up to date).
 #`--no-fund --no-audit --loglevel=error` trims npm's noise when it does run.
 # Delete node_modules (or `just clean`) to force a fresh install.
 _install:
@@ -27,16 +27,28 @@ test: _install
 dev: _install
     npm run start
 
-# Create a gift card: mint a token and lock <lovelace> at the script address.
-# Submits to the local devnet if one is running (INDEXER_URL in ../.env), else
-# to Demeter (needs DEMETER_API_KEY). Needs MNEMONIC either way — see
-# .env.example.
-create token lovelace: _install
-    npx tsx src/cli.ts create {{token}} {{lovelace}}
+# Lock <lovelace> at the vault's script address for <merchantVkh>, with a
+# deadline <minutes> from now. Submits to the local devnet if one is running
+# (INDEXER_URL in ../.env), else to a hosted provider (BLOCKFROST_PROJECT_ID
+# or DEMETER_API_KEY). Needs MNEMONIC either way — see .env.example.
+lock merchantVkh lovelace minutes: _install
+    npx tsx src/cli.ts lock {{merchantVkh}} {{lovelace}} {{minutes}}
 
-# Redeem the gift card produced by the create transaction <txhash>.
-redeem txhash: _install
-    npx tsx src/cli.ts redeem {{txhash}}
+# Settle the vault UTxO from the lock transaction <txhash>: releases its funds
+# to the merchant. Needs OPERATOR_MNEMONIC, and must run before the deadline.
+settle txhash: _install
+    npx tsx src/cli.ts settle {{txhash}}
+
+# Refund the vault UTxO from the lock transaction <txhash>: releases its funds
+# back to the buyer. Needs MNEMONIC, and must run at or after the deadline.
+refund txhash: _install
+    npx tsx src/cli.ts refund {{txhash}}
+
+# Print the verification-key hash for a mnemonic (or generate a fresh wallet
+# with --new) — no provider or network needed. Used to fill in OPERATOR_VKH,
+# or to find a buyer's/merchant's vkh for `lock`.
+vkh words: _install
+    npx tsx src/cli.ts vkh {{words}}
 
 clean:
     @rm -rf node_modules dist

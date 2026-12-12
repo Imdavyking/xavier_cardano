@@ -87,13 +87,25 @@ faucet — no manual top-up needed.
 
 ## Frontend
 
-Run instructions (the required, single documented command: `just frontend`):
+A demo storefront (`frontend/`, Vite + React + Tailwind + MeshJS), styled
+after Xavier's original demo store but built fresh for this contract: a buyer
+connects a CIP-30 wallet (Eternl, Lace, Nami, ...) and locks ADA at the vault
+by clicking "Pay" on a product; the badge changes to "Locked" with a link to
+the lock transaction. The operator then runs `settle` (or `refund`) from the
+off-chain CLI as shown above — the frontend only covers the buyer's side of
+the flow, matching the contract's own actors.
 
-**Not built.** The hackathon rules don't require a frontend ("no explicit
-requirement to build a UI"); given the ~2-day window, effort went into a
-correct, tested validator and off-chain library instead. `src/cli.ts` is the
-documented way to exercise every transaction (`lock` / `settle` / `refund`)
-against preprod, and doubles as what a frontend would call.
+```bash
+cp frontend/.env.example frontend/.env.local   # fill in VITE_BLOCKFROST_PROJECT_ID, VITE_OPERATOR_VKH, VITE_MERCHANT_VKH
+just -f frontend/Justfile dev                  # http://localhost:5173
+```
+
+`VITE_OPERATOR_VKH` must match the `OPERATOR_VKH` used on the off-chain side
+(same script parameter, so the same vault address), and `VITE_MERCHANT_VKH`
+is whichever merchant wallet's `vkh` you generated for the demo. `just build`
+/ `just test` build and typecheck the frontend too (`build-frontend`/
+`test-frontend`, after `build-off-chain` since it's imported as a `file:`
+dependency).
 
 ## Preprod
 

@@ -1,0 +1,29 @@
+# Frontend component (Vite/React) — Demo storefront
+# Part of xavier_cardano
+#
+# Consumes the off-chain component as a built, importable library (its
+# dist/, via a `file:` dependency) — never its source directly. Build
+# off-chain first (`just -f off-chain/Justfile build`, or the root `just
+# build`, which does this in order) before installing here.
+
+_install:
+    @if [ ! -d node_modules ] || [ package.json -nt node_modules ]; then npm install --no-fund --no-audit --loglevel=error; fi
+
+# Production build into dist/ (static files, deployable anywhere).
+build: _install
+    @npm run --silent build
+
+# No component-specific unit tests here — the UI is a thin layer over the
+# already-tested off-chain library (SettlementContract). A typecheck is the
+# useful fast check at this layer.
+test: _install
+    @npm run --silent typecheck
+
+# Local dev server with hot reload. Point a CIP-30 wallet (Eternl, Lace,
+# Nami, ...) at the same network as ../off-chain/.env.local
+# (CARDANO_NETWORK) before using it.
+dev: _install
+    npm run dev -- --host
+
+clean:
+    @rm -rf node_modules dist

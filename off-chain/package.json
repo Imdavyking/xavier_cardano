@@ -1,7 +1,7 @@
 {
   "name": "xavier_cardano-off-chain",
   "version": "0.0.0",
-  "description": "Off-chain GiftCard bindings for xavier_cardano — importable as a library",
+  "description": "Off-chain settlement-vault bindings for xavier_cardano — importable as a library",
   "type": "module",
   "main": "./dist/index.js",
   "module": "./dist/index.js",
