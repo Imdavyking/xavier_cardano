@@ -1,0 +1,108 @@
+{
+  "preamble": {
+    "title": "xavier_cardano/on-chain",
+    "description": "On-chain validators for xavier_cardano",
+    "version": "0.0.0",
+    "plutusVersion": "v3",
+    "compiler": {
+      "name": "Aiken",
+      "version": "v1.1.24+bacbeb3"
+    },
+    "license": "Apache-2.0"
+  },
+  "validators": [
+    {
+      "title": "settlement_vault.settlement_vault.spend",
+      "datum": {
+        "title": "datum",
+        "schema": {
+          "$ref": "#/definitions/settlement_vault~1SettlementDatum"
+        }
+      },
+      "redeemer": {
+        "title": "redeemer",
+        "schema": {
+          "$ref": "#/definitions/settlement_vault~1SettlementAction"
+        }
+      },
+      "parameters": [
+        {
+          "title": "operator",
+          "schema": {
+            "$ref": "#/definitions/aiken~1crypto~1VerificationKeyHash"
+          }
+        }
+      ],
+      "compiledCode": "590343010100229800aba2aba1aba0aab9faab9eaab9dab9a9bae0024888888896600264653001300900198049805000cdc3a400530090024888966002600460126ea800e2653001300e00198071807800cdc3a400091119912cc004c00c0062b3001301037540150028b20228acc004c0200062b3001301037540150028b20228b201c40382b30013001300d37540051980098071baa3011300e3754005300e375400b2323322330020020012259800800c00e26464b3001337229101000018acc004cdc7a4410000189bad3014002802a024899802002180c001a024375c6024002602a0028098c8c8cc0040040108966002003003899192cc004cdc8a45000018acc004cdc7a4410000189bab3015002802a026899802002180c801a026375c6026002602c00280a052f5bded8c02900048c048c04c0066e952000911919800800801912cc00400629422b30013371e6eb8c05400400e2946266004004602c00280810132444445300130180069bae3017006980c180c002cc966002601060286ea80062600a6eacc010c054dd51802180a9baa30183015375400316404c64660020026eb0c060018896600200314c103d87a80008992cc004cdd7980d180b9baa00100c898029980c800a5eb82266006006603600480a8c0640050174888c8c8cc004004014896600200314a1159800992cc004cdd7980f180d9baa001004899b89005300b3756601460366ea80062941019180e800c528c4cc008008c0780050182036300533019300533019375200497ae0330194c0103d87a80004bd70488c8c9660026020003132598009808980c1baa300830193754601060326ea8016266e20004012266e240040110171bad301b3018375400515980099b874801000629422945016202c301637540026032602c6ea8c014c058dd50012444444653001301e0019bac301e301f0019bac301e0059bad301e301f00748889660026024603c6ea80662b30013300c00301c8acc004cc018010006330010029bae302200b804200e8a50407514a080ea2b30013300c00300a8acc00660026600c0080034a14a280ea3300100280540210074528203a8a50407480e8603c603c603c603c603c00845900c18069baa00818051baa0038b2010180480098021baa0098a4d13656400801",
+      "hash": "2698631ece24e9db050033705329a56f5ac5fce2c9af285de4ba6dcd"
+    },
+    {
+      "title": "settlement_vault.settlement_vault.else",
+      "redeemer": {
+        "schema": {}
+      },
+      "parameters": [
+        {
+          "title": "operator",
+          "schema": {
+            "$ref": "#/definitions/aiken~1crypto~1VerificationKeyHash"
+          }
+        }
+      ],
+      "compiledCode": "590343010100229800aba2aba1aba0aab9faab9eaab9dab9a9bae0024888888896600264653001300900198049805000cdc3a400530090024888966002600460126ea800e2653001300e00198071807800cdc3a400091119912cc004c00c0062b3001301037540150028b20228acc004c0200062b3001301037540150028b20228b201c40382b30013001300d37540051980098071baa3011300e3754005300e375400b2323322330020020012259800800c00e26464b3001337229101000018acc004cdc7a4410000189bad3014002802a024899802002180c001a024375c6024002602a0028098c8c8cc0040040108966002003003899192cc004cdc8a45000018acc004cdc7a4410000189bab3015002802a026899802002180c801a026375c6026002602c00280a052f5bded8c02900048c048c04c0066e952000911919800800801912cc00400629422b30013371e6eb8c05400400e2946266004004602c00280810132444445300130180069bae3017006980c180c002cc966002601060286ea80062600a6eacc010c054dd51802180a9baa30183015375400316404c64660020026eb0c060018896600200314c103d87a80008992cc004cdd7980d180b9baa00100c898029980c800a5eb82266006006603600480a8c0640050174888c8c8cc004004014896600200314a1159800992cc004cdd7980f180d9baa001004899b89005300b3756601460366ea80062941019180e800c528c4cc008008c0780050182036300533019300533019375200497ae0330194c0103d87a80004bd70488c8c9660026020003132598009808980c1baa300830193754601060326ea8016266e20004012266e240040110171bad301b3018375400515980099b874801000629422945016202c301637540026032602c6ea8c014c058dd50012444444653001301e0019bac301e301f0019bac301e0059bad301e301f00748889660026024603c6ea80662b30013300c00301c8acc004cc018010006330010029bae302200b804200e8a50407514a080ea2b30013300c00300a8acc00660026600c0080034a14a280ea3300100280540210074528203a8a50407480e8603c603c603c603c603c00845900c18069baa00818051baa0038b2010180480098021baa0098a4d13656400801",
+      "hash": "2698631ece24e9db050033705329a56f5ac5fce2c9af285de4ba6dcd"
+    }
+  ],
+  "definitions": {
+    "Int": {
+      "dataType": "integer"
+    },
+    "aiken/crypto/VerificationKeyHash": {
+      "title": "VerificationKeyHash",
+      "dataType": "bytes"
+    },
+    "settlement_vault/SettlementAction": {
+      "title": "SettlementAction",
+      "anyOf": [
+        {
+          "title": "Settle",
+          "dataType": "constructor",
+          "index": 0,
+          "fields": []
+        },
+        {
+          "title": "Refund",
+          "dataType": "constructor",
+          "index": 1,
+          "fields": []
+        }
+      ]
+    },
+    "settlement_vault/SettlementDatum": {
+      "title": "SettlementDatum",
+      "description": "Who can release funds to the merchant: the settlement operator's key.\n Parameterising the validator by this key is what lets a single deployed\n script serve every buyer/merchant pair without re-deploying per order.",
+      "anyOf": [
+        {
+          "title": "SettlementDatum",
+          "dataType": "constructor",
+          "index": 0,
+          "fields": [
+            {
+              "title": "buyer",
+              "$ref": "#/definitions/aiken~1crypto~1VerificationKeyHash"
+            },
+            {
+              "title": "merchant",
+              "$ref": "#/definitions/aiken~1crypto~1VerificationKeyHash"
+            },
+            {
+              "title": "deadline",
+              "description": "POSIX time in milliseconds. Before this, only the operator can settle.\n At or after this, only the buyer can refund.",
+              "$ref": "#/definitions/Int"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}
