@@ -1,7 +1,6 @@
 # Settlement Vault
 
-Port of Xavier's merchant-settlement concept (Arbitrum/ERC-4337 — a buyer
-pays fiat, Xavier's backend confirms the payment off-chain and sponsors a
+a buyer pays fiat, Xavier's backend confirms the payment off-chain and sponsors a
 gas-free settlement transaction that pays the merchant in a stablecoin) to
 Cardano's eUTxO model.
 
